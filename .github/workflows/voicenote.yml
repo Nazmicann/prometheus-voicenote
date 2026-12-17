@@ -1,0 +1,513 @@
+name: VoiceNote APK v1.0.0
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/voicenote.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - name: Generate VoiceNote source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p generated
+          cd generated
+          mkdir -p '.'
+          cat > 'settings.gradle' <<'VOICE_EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'VoiceNote'
+          include ':app'
+          VOICE_EOF
+          mkdir -p '.'
+          cat > 'build.gradle' <<'VOICE_EOF'
+          plugins {
+              id 'com.android.application' version '8.13.0' apply false
+              id 'org.jetbrains.kotlin.android' version '2.2.21' apply false
+          }
+          VOICE_EOF
+          mkdir -p 'app'
+          cat > 'app/build.gradle' <<'VOICE_EOF'
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+          android {
+              namespace 'com.prometheuslabs.voicenote'
+              compileSdk 36
+              defaultConfig {
+                  applicationId 'com.prometheuslabs.voicenote'
+                  minSdk 26
+                  targetSdk 36
+                  versionCode 1
+                  versionName '1.0.0'
+                  ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = '17' }
+          }
+          dependencies {
+              implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+              implementation 'net.java.dev.jna:jna:5.18.1@aar'
+              testImplementation 'junit:junit:4.13.2'
+          }
+          VOICE_EOF
+          mkdir -p 'app/src/main'
+          cat > 'app/src/main/AndroidManifest.xml' <<'VOICE_EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.WAKE_LOCK"/>
+              <application android:label="VoiceNote" android:icon="@drawable/ic_mic" android:allowBackup="false"
+                  android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <service android:name=".ListenService" android:exported="false" android:foregroundServiceType="microphone"/>
+              </application>
+          </manifest>
+          VOICE_EOF
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/ic_mic.xml' <<'VOICE_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFF" android:pathData="M12,15a3,3 0,0 0,3 -3V5a3,3 0,0 0,-6 0v7a3,3 0,0 0,3 3zM17,12a5,5 0,0 1,-10 0H5a7,7 0,0 0,6 6.92V22h2v-3.08A7,7 0,0 0,19 12z"/>
+          </vector>
+          VOICE_EOF
+          mkdir -p 'app/src/main/assets'
+          cat > 'app/src/main/assets/index.html' <<'VOICE_EOF'
+          <!DOCTYPE html>
+          <html lang="tr">
+          <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+          <title>VoiceNote</title><style>
+          :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101722;color:#e9f0f8}*{box-sizing:border-box}body{margin:0;padding:22px 18px}main{max-width:560px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}h1{font-size:24px;letter-spacing:-.7px;margin:0}small,.muted{color:#a5b6c9}button{font:inherit;font-weight:600;color:#e9f0f8;background:#26364a;border:0;border-radius:12px;padding:13px;cursor:pointer}button:disabled{opacity:.55}.panel{background:#1a2433;border:1px solid #2a394a;border-radius:20px;padding:22px;margin-bottom:16px;text-align:center}.mic{width:66px;height:66px;margin:0 auto 14px;border:2px solid #658197;border-radius:50%;display:grid;place-items:center;font-size:31px}.active .mic{color:#4ee3ae;border-color:#4ee3ae;background:#153e37}.status{font-weight:700;margin-bottom:15px;overflow-wrap:anywhere}.primary{width:100%;background:#51dbb0;color:#0b2821;padding:16px}.active .primary{background:#e26c74;color:#25090d}.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:22px}.stat{background:#1a2433;border-radius:16px;padding:15px}.stat strong{display:block;font-size:30px;margin-top:5px;font-variant-numeric:tabular-nums}.heading{display:flex;align-items:center;justify-content:space-between;margin:18px 0 10px}.heading h2{font-size:17px;margin:0}.actions{display:flex;gap:8px;margin-bottom:14px}.actions button{flex:1;padding:12px 7px;font-size:14px}ul{list-style:none;padding:0;margin:0}li{display:flex;align-items:center;gap:12px;background:#1a2433;border-radius:12px;padding:12px;margin-bottom:7px}li strong{font-size:20px;margin-right:auto;overflow-wrap:anywhere}li time{font-size:12px;color:#a5b6c9}li button{padding:6px 10px;background:transparent;color:#f09da4}.empty{text-align:center;padding:26px;color:#a5b6c9}.hint{font-size:12px;line-height:1.6;color:#a5b6c9;margin:10px 0 0}.clear{background:transparent;color:#f09da4;padding:8px}
+          </style></head>
+          <body><main><header><div><small>PROMETHEUS LABS</small><h1>VoiceNote</h1></div><button onclick="Native.settings()" aria-label="Uygulama ayarları">⚙</button></header>
+          <section id="panel" class="panel"><div class="mic" aria-hidden="true">🎙</div><div id="status" class="status">Durduruldu</div><button id="toggle" class="primary">Dinlemeyi başlat</button><p class="hint">Türkçe sayılar • Çevrimdışı • Ses dosyası saklanmaz.<br>“Elli altı”, “altmış” gibi sayıları aralarında kısa duraklama ile söyle.</p></section>
+          <div class="stats"><div class="stat"><small>Toplam kayıt</small><strong id="count">0</strong></div><div class="stat"><small>Son sayı</small><strong id="last">—</strong></div></div>
+          <div class="heading"><h2>Sayı kayıtları</h2><button class="clear" onclick="Native.clear()">Temizle</button></div>
+          <div class="actions"><button onclick="Native.copy()">Kopyala</button><button onclick="Native.export()">TXT kaydet</button></div>
+          <ul id="list"></ul><p id="limit" class="hint"></p></main>
+          <script>
+          const $=id=>document.getElementById(id);let active=false,previous='',pending=0;
+          $('toggle').onclick=()=>{if(Date.now()<pending)return;pending=Date.now()+1200;active?Native.stop():Native.start();};
+          function refresh(){try{
+           const raw=Native.data();if(raw===previous)return;previous=raw;
+           const d=JSON.parse(raw);active=d.active;$('panel').classList.toggle('active',active);
+           $('status').textContent=d.state;$('toggle').textContent=active?'Dinlemeyi durdur':'Dinlemeyi başlat';
+           $('toggle').disabled=d.state==='Durduruluyor…';$('count').textContent=d.count;$('last').textContent=d.items[0]?.number??'—';
+           const list=$('list');list.replaceChildren();
+           if(!d.items.length){const li=document.createElement('li');li.className='empty';li.textContent='Henüz sayı kaydedilmedi.';list.append(li);}
+           for(const item of d.items){const li=document.createElement('li');const n=document.createElement('strong');n.textContent=item.number;
+           const t=document.createElement('time');t.textContent=new Date(item.time).toLocaleString('tr-TR');
+           const b=document.createElement('button');b.textContent='×';b.setAttribute('aria-label','Kaydı sil');b.onclick=()=>Native.remove(String(item.id));li.append(n,t,b);list.append(li);}
+           $('limit').textContent=d.count>500?'Son 500 kayıt gösteriliyor. TXT tüm kayıtları içerir.':'';
+           }catch(e){$('status').textContent='Kayıtlar okunamadı.';}}
+           refresh();setInterval(refresh,800);
+          </script></body></html>
+          VOICE_EOF
+          mkdir -p 'app/src/main/java/com/prometheuslabs/voicenote'
+          cat > 'app/src/main/java/com/prometheuslabs/voicenote/MainActivity.kt' <<'VOICE_EOF'
+          package com.prometheuslabs.voicenote
+
+          import android.Manifest
+          import android.app.Activity
+          import android.app.AlertDialog
+          import android.content.*
+          import android.content.pm.PackageManager
+          import android.os.*
+          import android.provider.Settings
+          import android.net.Uri
+          import android.view.View
+          import android.webkit.*
+          import android.widget.Toast
+
+          class MainActivity: Activity() {
+              private lateinit var web: WebView
+              private val store by lazy { Store.get(this) }
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  web = WebView(this)
+                  web.setBackgroundColor(0xff101722.toInt())
+                  val root = android.widget.FrameLayout(this)
+                  root.setBackgroundColor(0xff101722.toInt())
+                  root.addView(web,android.widget.FrameLayout.LayoutParams(-1,-1))
+                  if (Build.VERSION.SDK_INT >= 35) root.setOnApplyWindowInsetsListener { v, insets ->
+                      val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                      v.setPadding(bars.left,bars.top,bars.right,bars.bottom); insets
+                  }
+                  setContentView(root)
+                  web.settings.javaScriptEnabled = true
+                  web.settings.allowFileAccess = false
+                  web.settings.allowContentAccess = false
+                  web.webViewClient = object: WebViewClient() {
+                      override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+                  }
+                  web.webChromeClient = WebChromeClient()
+                  web.addJavascriptInterface(Bridge(),"Native")
+                  web.loadUrl("file:///android_asset/index.html")
+              }
+
+              private fun startListening() {
+                  if (ListenService.active) return
+                  val permissions = mutableListOf<String>()
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                      permissions.add(Manifest.permission.RECORD_AUDIO)
+                  if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                      permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+                  if (permissions.isNotEmpty()) requestPermissions(permissions.toTypedArray(),10)
+                  else launchService()
+              }
+
+              override fun onRequestPermissionsResult(code: Int, p: Array<out String>, results: IntArray) {
+                  super.onRequestPermissionsResult(code,p,results)
+                  if (code == 10) {
+                      if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                          toast("Dinleme için mikrofon izni gerekli.")
+                      else launchService()
+                  }
+              }
+              private fun launchService() {
+                  try { startForegroundService(Intent(this,ListenService::class.java).setAction("START")) }
+                  catch (e: Exception) { toast("Servis başlatılamadı: " + e.message) }
+              }
+              private fun toast(message: String) { Toast.makeText(this,message,Toast.LENGTH_SHORT).show() }
+
+              inner class Bridge {
+                  @JavascriptInterface fun data(): String = store.snapshot().toString()
+                  @JavascriptInterface fun start() = runOnUiThread { startListening() }
+                  @JavascriptInterface fun stop() = runOnUiThread {
+                      startService(Intent(this@MainActivity,ListenService::class.java).setAction("STOP"))
+                  }
+                  @JavascriptInterface fun copy() = runOnUiThread {
+                      getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("VoiceNote",store.asText()))
+                      toast("Kayıtlar kopyalandı.")
+                  }
+                  @JavascriptInterface fun export() = runOnUiThread {
+                      startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                          addCategory(Intent.CATEGORY_OPENABLE); type = "text/plain"; putExtra(Intent.EXTRA_TITLE,"VoiceNote.txt")
+                      },22)
+                  }
+                  @JavascriptInterface fun clear() = runOnUiThread {
+                      AlertDialog.Builder(this@MainActivity).setTitle("Tüm kayıtlar silinsin mi?")
+                          .setNegativeButton("Vazgeç",null).setPositiveButton("Sil") { _,_ -> store.clear() }.show()
+                  }
+                  @JavascriptInterface fun remove(id: String) = runOnUiThread {
+                      id.toLongOrNull()?.let { store.remove(it) }
+                  }
+                  @JavascriptInterface fun settings() = runOnUiThread {
+                      startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName")))
+                  }
+              }
+              @Deprecated("Activity result API")
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode,resultCode,data)
+                  if (requestCode == 22 && resultCode == RESULT_OK) {
+                      try {
+                          val uri = data?.data ?: return
+                          contentResolver.openOutputStream(uri)?.use { it.write(store.asText().toByteArray(Charsets.UTF_8)) }
+                              ?: error("Dosya açılamadı.")
+                          toast("TXT kaydedildi.")
+                      } catch (e: Exception) { toast("Aktarım başarısız: " + e.message) }
+                  }
+              }
+              override fun onDestroy() { web.removeJavascriptInterface("Native"); web.destroy(); super.onDestroy() }
+          }
+          VOICE_EOF
+          mkdir -p 'app/src/main/java/com/prometheuslabs/voicenote'
+          cat > 'app/src/main/java/com/prometheuslabs/voicenote/ListenService.kt' <<'VOICE_EOF'
+          package com.prometheuslabs.voicenote
+
+          import android.annotation.SuppressLint
+          import android.app.*
+          import android.content.Intent
+          import android.content.pm.ServiceInfo
+          import android.media.*
+          import android.os.*
+          import org.vosk.Model
+          import org.vosk.Recognizer
+          import org.json.JSONObject
+          import java.io.File
+
+          class ListenService : Service() {
+              @Volatile private var requested = false
+              private var worker: Thread? = null
+              private var lock: PowerManager.WakeLock? = null
+              override fun onBind(intent: Intent?) = null
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  if (intent?.action == "STOP") {
+                      requested = false
+                      if (worker == null) stopSelf() else state = "Durduruluyor…"
+                      return START_NOT_STICKY
+                  }
+                  if (worker != null) return START_NOT_STICKY
+                  try {
+                      val nm = getSystemService(NotificationManager::class.java)
+                      nm.createNotificationChannel(NotificationChannel("listen", "Mikrofon dinleme", NotificationManager.IMPORTANCE_LOW))
+                      val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                      val stop = PendingIntent.getService(this, 1, Intent(this, ListenService::class.java).setAction("STOP"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                      val notification = Notification.Builder(this,"listen")
+                          .setSmallIcon(R.drawable.ic_mic).setContentTitle("VoiceNote")
+                          .setContentText("Mikrofon aktif • Sayı algılama oturumu")
+                          .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+                          .addAction(Notification.Action.Builder(null, "Durdur", stop).build()).build()
+                      if (Build.VERSION.SDK_INT >= 30) startForeground(1,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                      else startForeground(1,notification)
+                      requested = true
+                      active = true
+                      state = "Türkçe model hazırlanıyor…"
+                      lock = getSystemService(PowerManager::class.java)
+                          .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"VoiceNote:Listening").apply { setReferenceCounted(false); acquire() }
+                      worker = Thread({ listen() },"VoiceNoteAudio").apply { start() }
+                  } catch (e: Exception) {
+                      requested = false; active = false; state = "Başlatılamadı: " + (e.message ?: "izinleri kontrol et")
+                      stopSelf()
+                  }
+                  return START_NOT_STICKY
+              }
+
+              private fun copyAssets(path: String, dest: File) {
+                  if (!requested) throw InterruptedException()
+                  val children = assets.list(path) ?: emptyArray()
+                  if (children.isNotEmpty()) {
+                      dest.mkdirs()
+                      for (name in children) copyAssets("$path/$name", File(dest,name))
+                  } else {
+                      dest.parentFile?.mkdirs()
+                      assets.open(path).use { input -> dest.outputStream().use { input.copyTo(it) } }
+                  }
+              }
+              private fun modelDirectory(): File {
+                  val dir = File(filesDir,"turkish-model-03")
+                  val marker = File(dir,".ready")
+                  if (!marker.exists()) {
+                      dir.deleteRecursively()
+                      copyAssets("model",dir)
+                      if (!File(dir,"am/final.mdl").isFile) error("Türkçe model bulunamadı.")
+                      marker.writeText("ok")
+                  }
+                  return dir
+              }
+              private fun save(json: String) {
+                  val values = Numbers.extract(JSONObject(json).optString("text"))
+                  Store.get(this).add(values)
+              }
+
+              @SuppressLint("MissingPermission")
+              private fun listen() {
+                  var model: Model? = null
+                  var recognizer: Recognizer? = null
+                  var audio: AudioRecord? = null
+                  var failure: String? = null
+                  try {
+                      val dir = modelDirectory()
+                      if (!requested) return
+                      val m = Model(dir.absolutePath); model = m
+                      val r = Recognizer(m,16000f); recognizer = r
+                      if (!requested) return
+                      val minimum = AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
+                      if (minimum <= 0) error("Mikrofon formatı desteklenmiyor.")
+                      val a = AudioRecord(MediaRecorder.AudioSource.MIC,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,maxOf(minimum,6400))
+                      audio = a
+                      if (a.state != AudioRecord.STATE_INITIALIZED) error("Mikrofon açılamadı.")
+                      a.startRecording()
+                      if (a.recordingState != AudioRecord.RECORDSTATE_RECORDING) error("Mikrofon başlatılamadı.")
+                      state = "Dinleniyor"
+                      val buffer = ShortArray(1600)
+                      while (requested) {
+                          val n = a.read(buffer,0,buffer.size)
+                          if (n < 0) error("Mikrofon okuma hatası ($n)")
+                          if (n > 0 && r.acceptWaveForm(buffer,n)) save(r.result)
+                      }
+                      save(r.finalResult)
+                  } catch (e: Exception) {
+                      if (requested) failure = "Hata: " + (e.message ?: e.javaClass.simpleName)
+                  } catch (e: LinkageError) {
+                      failure = "Ses motoru yüklenemedi: " + e.javaClass.simpleName
+                  } finally {
+                      runCatching { audio?.stop() }; runCatching { audio?.release() }
+                      runCatching { recognizer?.close() }; runCatching { model?.close() }
+                      Handler(Looper.getMainLooper()).post {
+                          requested = false; active = false
+                          state = failure ?: "Durduruldu"
+                          worker = null
+                          stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+                      }
+                  }
+              }
+
+              override fun onDestroy() {
+                  requested = false
+                  active = false
+                  lock?.let { if (it.isHeld) it.release() }
+                  lock = null
+                  super.onDestroy()
+              }
+              companion object {
+                  @Volatile var active = false
+                  @Volatile var state = "Durduruldu"
+              }
+          }
+          VOICE_EOF
+          mkdir -p 'app/src/main/java/com/prometheuslabs/voicenote'
+          cat > 'app/src/main/java/com/prometheuslabs/voicenote/Store.kt' <<'VOICE_EOF'
+          package com.prometheuslabs.voicenote
+
+          import android.content.Context
+          import android.database.sqlite.SQLiteDatabase
+          import android.database.sqlite.SQLiteOpenHelper
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          class Store private constructor(context: Context): SQLiteOpenHelper(context, "numbers.db", null, 1) {
+              override fun onCreate(db: SQLiteDatabase) {
+                  db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT NOT NULL, time INTEGER NOT NULL)")
+              }
+              override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {}
+              fun add(values: List<String>) {
+                  if (values.isEmpty()) return
+                  val db = writableDatabase
+                  db.beginTransaction()
+                  try {
+                      val time = System.currentTimeMillis()
+                      for (v in values) db.execSQL("INSERT INTO records(number,time) VALUES(?,?)", arrayOf(v,time))
+                      db.setTransactionSuccessful()
+                  } finally { db.endTransaction() }
+              }
+              fun clear() { writableDatabase.delete("records", null, null) }
+              fun remove(id: Long) { writableDatabase.delete("records", "id=?", arrayOf(id.toString())) }
+              fun snapshot(): JSONObject {
+                  val db = readableDatabase
+                  val count = db.rawQuery("SELECT COUNT(*) FROM records", null).use { it.moveToFirst(); it.getLong(0) }
+                  val items = JSONArray()
+                  db.rawQuery("SELECT id,number,time FROM records ORDER BY id DESC LIMIT 500", null).use {
+                      while (it.moveToNext()) items.put(JSONObject().put("id",it.getLong(0)).put("number",it.getString(1)).put("time",it.getLong(2)))
+                  }
+                  return JSONObject().put("count",count).put("items",items)
+                      .put("active", ListenService.active).put("state", ListenService.state)
+              }
+              fun asText(): String {
+                  val date = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.forLanguageTag("tr"))
+                  return buildString {
+                      readableDatabase.rawQuery("SELECT number,time FROM records ORDER BY id ASC",null).use {
+                          while (it.moveToNext()) append(it.getString(0)).append("  |  ").append(date.format(Date(it.getLong(1)))).append('\n')
+                      }
+                  }
+              }
+              companion object {
+                  @Volatile private var instance: Store? = null
+                  fun get(c: Context): Store = instance ?: synchronized(this) {
+                      instance ?: Store(c.applicationContext).also { instance = it }
+                  }
+              }
+          }
+          VOICE_EOF
+          mkdir -p 'app/src/main/java/com/prometheuslabs/voicenote'
+          cat > 'app/src/main/java/com/prometheuslabs/voicenote/Numbers.kt' <<'VOICE_EOF'
+          package com.prometheuslabs.voicenote
+
+          import java.util.Locale
+
+          object Numbers {
+              private val ones = mapOf("sıfır" to 0, "bir" to 1, "iki" to 2, "üç" to 3, "dört" to 4, "beş" to 5,
+                  "altı" to 6, "yedi" to 7, "sekiz" to 8, "dokuz" to 9)
+              private val tens = mapOf("on" to 10, "yirmi" to 20, "otuz" to 30, "kırk" to 40, "elli" to 50,
+                  "altmış" to 60, "yetmiş" to 70, "seksen" to 80, "doksan" to 90)
+              fun extract(input: String): List<String> {
+                  val tokens = Regex("[\\p{L}]+|[0-9]+|[,;.!?]").findAll(input.lowercase(Locale.forLanguageTag("tr")))
+                      .map { it.value }.toList()
+                  val result = mutableListOf<String>()
+                  var i = 0
+                  fun at(index: Int) = tokens.getOrNull(index)
+                  while (i < tokens.size) {
+                      val word = tokens[i]
+                      if (word.all { it in '0'..'9' }) { result.add(word); i++; continue }
+                      // One spoken number, 0–999. Repeated independent numbers stay separate.
+                      var value = 0
+                      var j = i
+                      val first = at(j)?.let { ones[it] }
+                      if (at(j) == "yüz") { value = 100; j++ }
+                      else if (first != null && first > 0 && at(j + 1) == "yüz") { value = first * 100; j += 2 }
+                      val ten = at(j)?.let { tens[it] }
+                      if (ten != null) {
+                          value += ten; j++
+                          val unit = at(j)?.let { ones[it] }
+                          // In "elli altı yüz", the following hundred is a separate number.
+                          if (unit != null && unit > 0 && at(j + 1) != "yüz") { value += unit; j++ }
+                      } else {
+                          val unit = at(j)?.let { ones[it] }
+                          if (unit != null && (value == 0 || unit > 0) && (value == 0 || at(j + 1) != "yüz")) {
+                              value += unit; j++
+                          }
+                      }
+                      if (j > i) { result.add(value.toString()); i = j } else i++
+                  }
+                  return result
+              }
+          }
+          VOICE_EOF
+          mkdir -p 'app/src/test/java/com/prometheuslabs/voicenote'
+          cat > 'app/src/test/java/com/prometheuslabs/voicenote/NumbersTest.kt' <<'VOICE_EOF'
+          package com.prometheuslabs.voicenote
+          import org.junit.Assert.assertEquals
+          import org.junit.Test
+          class NumbersTest {
+              @Test fun multiple() = assertEquals(listOf("56","60","72"), Numbers.extract("elli altı altmış yetmiş iki"))
+              @Test fun repeated() = assertEquals(listOf("56","56","0"), Numbers.extract("elli altı elli altı sıfır"))
+              @Test fun hundreds() = assertEquals(listOf("256","100","6"), Numbers.extract("iki yüz elli altı, yüz, altı"))
+              @Test fun punctuation() = assertEquals(listOf("50","6","060"), Numbers.extract("elli, altı 060"))
+              @Test fun ignore() = assertEquals(emptyList<String>(), Numbers.extract("merhaba nasılsın"))
+          }
+          VOICE_EOF
+          echo 'android.useAndroidX=true' > gradle.properties
+          echo 'org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' >> gradle.properties
+      - name: Download offline Turkish Vosk model
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --connect-timeout 30 https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip -o /tmp/voicenote-model.zip
+          unzip -q /tmp/voicenote-model.zip -d /tmp/voicenote-model
+          mv /tmp/voicenote-model/vosk-model-small-tr-0.3 generated/app/src/main/assets/model
+          test -f generated/app/src/main/assets/model/am/final.mdl
+      - name: Test number parser and build APK
+        working-directory: generated
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Prepare APK
+        run: |
+          mkdir -p output
+          cp generated/app/build/outputs/apk/debug/app-debug.apk output/VoiceNote-v1.0.0.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceNote-v1.0.0
+          path: output/VoiceNote-v1.0.0.apk
+          if-no-files-found: error
